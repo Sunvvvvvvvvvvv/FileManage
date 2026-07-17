@@ -43,25 +43,38 @@ foreach(QT_PATH ${QT_PATHS})
     endif()
 endforeach()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Widgets Gui)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets Gui Svg)
 
 set(SOURCES
     src/main.cpp
     src/MainWindow.cpp
     src/FileBrowserWidget.cpp
     src/FileListView.cpp
+    src/FileBrowserModel.cpp
     src/TabWidget.cpp
     src/FileOperationManager.cpp
     src/PathEdit.cpp
+    src/SettingsManager.cpp
+    src/AppLauncherWidget.cpp
+    src/SettingsDialog.cpp
+    src/StyleManager.cpp
+    src/IconItemDelegate.cpp
 )
 
 set(HEADERS
     src/MainWindow.h
     src/FileBrowserWidget.h
     src/FileListView.h
+    src/FileBrowserModel.h
     src/TabWidget.h
     src/FileOperationManager.h
     src/PathEdit.h
+    src/SettingsManager.h
+    src/AppLauncherWidget.h
+    src/AppShortcut.h
+    src/SettingsDialog.h
+    src/StyleManager.h
+    src/IconItemDelegate.h
 )
 
 add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
@@ -70,8 +83,21 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::Core
     Qt6::Widgets
     Qt6::Gui
+    Qt6::Svg
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
     WIN32_EXECUTABLE TRUE
 )
+
+file(COPY ${CMAKE_SOURCE_DIR}/resources/style.qss
+     DESTINATION ${CMAKE_BINARY_DIR})
+
+file(COPY ${CMAKE_SOURCE_DIR}/resources/gear.svg
+     DESTINATION ${CMAKE_BINARY_DIR})
+
+file(COPY ${CMAKE_SOURCE_DIR}/resources/folder.svg
+     DESTINATION ${CMAKE_BINARY_DIR})
+
+file(COPY ${CMAKE_SOURCE_DIR}/resources/help.html
+     DESTINATION ${CMAKE_BINARY_DIR})

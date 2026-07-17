@@ -1,7 +1,8 @@
 #pragma once
 
 #include <QWidget>
-#include <QFileSystemModel>
+#include "FileBrowserModel.h"
+#include "IconItemDelegate.h"
 #include <QStackedWidget>
 #include <QListView>
 #include <QTableView>
@@ -24,6 +25,10 @@ public:
     QString currentPath() const;
     void setViewMode(ViewMode mode);
     ViewMode viewMode() const { return m_currentMode; }
+    void setShowHiddenFiles(bool show);
+    bool showHiddenFiles() const;
+
+    void setIconSize(int size);
 
     QList<QFileInfo> selectedFiles() const;
     QFileInfo currentFile() const;
@@ -47,11 +52,13 @@ private slots:
     void onSelectionChanged();
 
 private:
-    QFileSystemModel *m_model = nullptr;
+    FileBrowserModel *m_model = nullptr;
     QStackedWidget *m_stack = nullptr;
     QListView *m_iconView = nullptr;
-    QListView *m_listView = nullptr;
+    QTreeView *m_listView = nullptr;
     QTreeView *m_detailView = nullptr;
+    IconItemDelegate *m_iconDelegate = nullptr;
     ViewMode m_currentMode = IconMode;
     QString m_currentPath;
+    bool m_showHiddenFiles = false;
 };

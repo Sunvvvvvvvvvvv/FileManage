@@ -1,4 +1,5 @@
 #include "FileBrowserWidget.h"
+#include "SettingsManager.h"
 #include <QVBoxLayout>
 #include <QToolButton>
 #include <QAction>
@@ -15,6 +16,10 @@ FileBrowserWidget::FileBrowserWidget(const QString &path, QWidget *parent)
 {
     setupUi();
     setPath(path.isEmpty() ? QDir::homePath() : path);
+    
+    // 应用显示隐藏文件设置
+    bool showHidden = SettingsManager::instance().loadShowHiddenFiles();
+    m_fileList->setShowHiddenFiles(showHidden);
 }
 
 void FileBrowserWidget::setupUi()
@@ -84,7 +89,7 @@ void FileBrowserWidget::createToolBar()
     m_viewSelector = new QComboBox(this);
     m_viewSelector->addItem(QStringLiteral("图标"), static_cast<int>(FileListView::IconMode));
     m_viewSelector->addItem(QStringLiteral("列表"), static_cast<int>(FileListView::ListMode));
-    m_viewSelector->addItem(QStringLiteral("详细信息"), static_cast<int>(FileListView::DetailMode));
+    m_viewSelector->addItem(QStringLiteral("详情"), static_cast<int>(FileListView::DetailMode));
     m_viewSelector->setCurrentIndex(0);
     connect(m_viewSelector, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &FileBrowserWidget::onViewModeChanged);
@@ -127,6 +132,16 @@ void FileBrowserWidget::setViewMode(FileListView::ViewMode mode)
     }
 }
 
+void FileBrowserWidget::setShowHiddenFiles(bool show)
+{
+    m_fileList->setShowHiddenFiles(show);
+}
+
+bool FileBrowserWidget::showHiddenFiles() const
+{
+    return m_fileList->showHiddenFiles();
+}
+
 QList<QFileInfo> FileBrowserWidget::selectedFiles() const
 {
     return m_fileList->selectedFiles();
@@ -139,8 +154,13 @@ void FileBrowserWidget::onPathActivated(const QString &path)
 
 void FileBrowserWidget::onPathChanged(const QString &path)
 {
-    m_pathEdit->setPath(path);
-    emit pathChanged(path);
+    if (!m_navigating) {
+        // 用户通过双击等方式导航，需要更新历史记录
+        setPath(path);
+    } else {
+        m_pathEdit->setPath(path);
+        emit pathChanged(path);
+    }
 }
 
 void FileBrowserWidget::onViewModeChanged(int index)
@@ -242,4 +262,9 @@ void FileBrowserWidget::refresh()
     QString path = currentPath();
     m_fileList->setRootPath(QString()); // Reset
     m_fileList->setRootPath(path);
+}
+
+void FileBrowserWidget::setIconSize(int size)
+{
+    m_fileList->setIconSize(size);
 }

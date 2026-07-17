@@ -1,0 +1,27 @@
+/* AppLauncherWidget - Settings Button */
+AppLauncherWidget > QPushButton#settingsButton {
+    border-radius: 8px;
+    background-color: transparent;
+}
+
+AppLauncherWidget > QPushButton#settingsButton:hover {
+    background-color: rgba(0, 0, 0, 0.1);
+}
+
+AppLauncherWidget > QPushButton#settingsButton:pressed {
+    background-color: rgba(0, 0, 0, 0.2);
+}
+
+/* AppLauncherWidget - App Button */
+AppLauncherWidget > QPushButton#appButton {
+    border-radius: 8px;
+    background-color: transparent;
+}
+
+AppLauncherWidget > QPushButton#appButton:hover {
+    background-color: rgba(0, 0, 0, 0.1);
+}
+
+AppLauncherWidget > QPushButton#appButton:pressed {
+    background-color: rgba(0, 0, 0, 0.2);
+}

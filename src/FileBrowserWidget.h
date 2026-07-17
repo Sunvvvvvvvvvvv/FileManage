@@ -17,7 +17,10 @@ public:
     QString currentPath() const;
     void setPath(const QString &path);
     void setViewMode(FileListView::ViewMode mode);
+    void setShowHiddenFiles(bool show);
+    bool showHiddenFiles() const;
     void refresh();
+    void setIconSize(int size);
 
     QList<QFileInfo> selectedFiles() const;
 

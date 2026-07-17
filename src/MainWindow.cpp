@@ -1,40 +1,94 @@
 #include "MainWindow.h"
 #include "FileBrowserWidget.h"
-#include <QMenuBar>
-#include <QToolBar>
-#include <QStatusBar>
-#include <QLabel>
+#include "SettingsManager.h"
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QCloseEvent>
+#include <QShowEvent>
 #include <QApplication>
+#include <QWidget>
+#include <QFileInfo>
+#include <QDir>
+#include <QFile>
+#include <QCoreApplication>
+#include <QSvgRenderer>
+#include <QPainter>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#define HOTKEY_ID 1001
+#endif
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
-    setWindowTitle(QStringLiteral("FileManage - Qt资源管理器"));
+    setWindowTitle(QStringLiteral("文件管理器"));
     resize(1200, 800);
 
     m_fileOpManager = new FileOperationManager(this);
 
     createActions();
-    setupMenuBar();
-    setupToolBar();
-    setupStatusBar();
 
     m_tabWidget = new TabWidget(this);
     connect(m_tabWidget, &QTabWidget::currentChanged, this, [this](int) {
         onSelectionChanged();
     });
 
-    setCentralWidget(m_tabWidget);
+    m_appLauncher = new AppLauncherWidget(this);
+    connect(m_appLauncher, &AppLauncherWidget::showHiddenFilesChanged, this, &MainWindow::onShowHiddenFiles);
+    connect(m_appLauncher, &AppLauncherWidget::iconSizeChanged, this, &MainWindow::onIconSizeChanged);
+    connect(m_appLauncher, &AppLauncherWidget::hotkeyChanged, this, &MainWindow::onHotkeyChanged);
+    connect(m_appLauncher, &AppLauncherWidget::minimizeToTrayChanged, this, &MainWindow::onMinimizeToTrayChanged);
+    connect(m_appLauncher, &AppLauncherWidget::mouseMiddleButtonChanged, this, &MainWindow::onMouseMiddleButtonChanged);
+
+    QList<AppShortcut> shortcuts = SettingsManager::instance().loadAppShortcuts();
+    m_appLauncher->loadShortcuts(shortcuts);
+
+    QWidget *centralWidget = new QWidget(this);
+    QHBoxLayout *centralLayout = new QHBoxLayout(centralWidget);
+    centralLayout->setContentsMargins(0, 0, 0, 0);
+    centralLayout->setSpacing(0);
+    centralLayout->addWidget(m_appLauncher);
+    centralLayout->addWidget(m_tabWidget);
+
+    setCentralWidget(centralWidget);
+
+    int currentIndex = 0;
+    QStringList paths = SettingsManager::instance().loadTabs(currentIndex);
+    QList<int> lockedIndices = SettingsManager::instance().loadLockedTabs();
+    m_tabWidget->restoreTabs(paths, currentIndex, lockedIndices);
+
+    bool showHidden = SettingsManager::instance().loadShowHiddenFiles();
+    onShowHiddenFiles(showHidden);
+
+    int iconSize = SettingsManager::instance().loadIconSize();
+    onIconSizeChanged(iconSize);
+
+    m_minimizeToTray = SettingsManager::instance().loadMinimizeToTray();
+
+    setupTrayIcon();
+
+    QString hotkeyStr = SettingsManager::instance().loadHotkey();
+    m_hotkey = QKeySequence::fromString(hotkeyStr);
+    registerGlobalHotkey();
+
+    m_mouseMiddleButton = SettingsManager::instance().loadMouseMiddleButton();
+    if (m_mouseMiddleButton) {
+        installMouseHook();
+    }
 
     updateActions();
 }
 
+MainWindow::~MainWindow()
+{
+    removeMouseHook();
+    unregisterGlobalHotkey();
+    destroyHotkeyWindow();
+}
+
 void MainWindow::createActions()
 {
-    // File menu
     m_actNewTab = new QAction(QStringLiteral("新建标签页"), this);
     m_actNewTab->setShortcut(QKeySequence::AddTab);
     connect(m_actNewTab, &QAction::triggered, this, &MainWindow::onNewTab);
@@ -47,7 +101,6 @@ void MainWindow::createActions()
     m_actExit->setShortcut(QKeySequence::Quit);
     connect(m_actExit, &QAction::triggered, this, &MainWindow::onExit);
 
-    // Edit menu
     m_actCopy = new QAction(QStringLiteral("复制"), this);
     m_actCopy->setShortcut(QKeySequence::Copy);
     connect(m_actCopy, &QAction::triggered, this, &MainWindow::onCopy);
@@ -72,7 +125,6 @@ void MainWindow::createActions()
     m_actNewFolder->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
     connect(m_actNewFolder, &QAction::triggered, this, &MainWindow::onNewFolder);
 
-    // View menu
     m_viewGroup = new QActionGroup(this);
     m_viewGroup->setExclusive(true);
 
@@ -90,60 +142,19 @@ void MainWindow::createActions()
     m_actDetailView->setChecked(true);
 
     connect(m_viewGroup, &QActionGroup::triggered, this, &MainWindow::onViewModeTriggered);
-}
 
-void MainWindow::setupMenuBar()
-{
-    QMenuBar *menuBar = this->menuBar();
-
-    // File menu
-    QMenu *fileMenu = menuBar->addMenu(QStringLiteral("文件(&F)"));
-    fileMenu->addAction(m_actNewTab);
-    fileMenu->addAction(m_actCloseTab);
-    fileMenu->addSeparator();
-    fileMenu->addAction(m_actExit);
-
-    // Edit menu
-    QMenu *editMenu = menuBar->addMenu(QStringLiteral("编辑(&E)"));
-    editMenu->addAction(m_actCopy);
-    editMenu->addAction(m_actPaste);
-    editMenu->addAction(m_actCut);
-    editMenu->addSeparator();
-    editMenu->addAction(m_actDelete);
-    editMenu->addAction(m_actRename);
-    editMenu->addSeparator();
-    editMenu->addAction(m_actNewFolder);
-
-    // View menu
-    QMenu *viewMenu = menuBar->addMenu(QStringLiteral("视图(&V)"));
-    viewMenu->addAction(m_actIconView);
-    viewMenu->addAction(m_actListView);
-    viewMenu->addAction(m_actDetailView);
-
-    // Help menu
-    QMenu *helpMenu = menuBar->addMenu(QStringLiteral("帮助(&H)"));
-    helpMenu->addAction(QStringLiteral("关于"), this, &MainWindow::onAbout);
-}
-
-void MainWindow::setupToolBar()
-{
-    QToolBar *toolBar = addToolBar(QStringLiteral("Main"));
-    toolBar->setMovable(false);
-
-    toolBar->addAction(m_actNewTab);
-    toolBar->addSeparator();
-    toolBar->addAction(m_actCopy);
-    toolBar->addAction(m_actPaste);
-    toolBar->addAction(m_actCut);
-    toolBar->addAction(m_actDelete);
-    toolBar->addSeparator();
-    toolBar->addAction(m_actNewFolder);
-}
-
-void MainWindow::setupStatusBar()
-{
-    m_statusLabel = new QLabel(QStringLiteral("就绪"), this);
-    statusBar()->addWidget(m_statusLabel);
+    addAction(m_actNewTab);
+    addAction(m_actCloseTab);
+    addAction(m_actExit);
+    addAction(m_actCopy);
+    addAction(m_actPaste);
+    addAction(m_actCut);
+    addAction(m_actDelete);
+    addAction(m_actRename);
+    addAction(m_actNewFolder);
+    addAction(m_actIconView);
+    addAction(m_actListView);
+    addAction(m_actDetailView);
 }
 
 void MainWindow::updateActions()
@@ -170,6 +181,7 @@ void MainWindow::onCloseTab()
 
 void MainWindow::onExit()
 {
+    m_minimizeToTray = false;
     close();
 }
 
@@ -190,15 +202,6 @@ void MainWindow::onCurrentPathChanged(const QString &path)
 
 void MainWindow::onSelectionChanged()
 {
-    FileBrowserWidget *browser = m_tabWidget->currentBrowser();
-    if (browser) {
-        QList<QFileInfo> files = browser->selectedFiles();
-        if (files.isEmpty()) {
-            m_statusLabel->setText(QStringLiteral("就绪"));
-        } else {
-            m_statusLabel->setText(QStringLiteral("已选择 %1 个项目").arg(files.size()));
-        }
-    }
     updateActions();
 }
 
@@ -292,16 +295,284 @@ void MainWindow::onNewFolder()
     }
 }
 
-void MainWindow::onAbout()
+void MainWindow::onShowHiddenFiles(bool show)
 {
-    QMessageBox::about(this, QStringLiteral("关于 FileManage"),
-        QStringLiteral("<h2>FileManage</h2>"
-                      "<p>基于 Qt6 开发的 Windows 资源管理器工具</p>"
-                      "<p>支持多标签页和多视图模式浏览文件夹</p>"
-                      "<p>版本: 1.0</p>"));
+    for (int i = 0; i < m_tabWidget->count(); ++i) {
+        FileBrowserWidget *browser = qobject_cast<FileBrowserWidget*>(m_tabWidget->widget(i));
+        if (browser) {
+            browser->setShowHiddenFiles(show);
+        }
+    }
+    SettingsManager::instance().saveShowHiddenFiles(show);
+}
+
+void MainWindow::onIconSizeChanged(int size)
+{
+    for (int i = 0; i < m_tabWidget->count(); ++i) {
+        FileBrowserWidget *browser = qobject_cast<FileBrowserWidget*>(m_tabWidget->widget(i));
+        if (browser) {
+            browser->setIconSize(size);
+        }
+    }
+    SettingsManager::instance().saveIconSize(size);
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (m_minimizeToTray) {
+        hide();
+        event->ignore();
+        return;
+    }
+
+    QStringList paths = m_tabWidget->allTabPaths();
+    int currentIndex = m_tabWidget->currentIndex();
+    QList<int> lockedIndices = m_tabWidget->lockedTabIndices();
+    SettingsManager::instance().saveTabs(paths, currentIndex);
+    SettingsManager::instance().saveLockedTabs(lockedIndices);
+
+    if (m_appLauncher) {
+        QList<AppShortcut> shortcuts = m_appLauncher->shortcuts();
+        SettingsManager::instance().saveAppShortcuts(shortcuts);
+    }
+
     event->accept();
+}
+
+void MainWindow::showEvent(QShowEvent *event)
+{
+    QMainWindow::showEvent(event);
+    if (!m_hotkeyHwnd) {
+        registerGlobalHotkey();
+    }
+}
+
+void MainWindow::setupTrayIcon()
+{
+    m_trayMenu = new QMenu(this);
+    m_trayMenu->addAction(QStringLiteral("显示窗口"), this, &MainWindow::onShowWindow);
+    m_trayMenu->addSeparator();
+    m_trayMenu->addAction(QStringLiteral("退出"), this, &MainWindow::onTrayQuit);
+
+    QString iconPath = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("resources/folder.svg"));
+    if (!QFile::exists(iconPath)) {
+        iconPath = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("folder.svg"));
+    }
+
+    QIcon trayIcon;
+    if (QFile::exists(iconPath)) {
+        QPixmap pixmap(32, 32);
+        pixmap.fill(Qt::transparent);
+        QSvgRenderer renderer(iconPath);
+        QPainter painter(&pixmap);
+        renderer.render(&painter);
+        trayIcon = QIcon(pixmap);
+    } else {
+        trayIcon = QApplication::style()->standardIcon(QStyle::SP_DirIcon);
+    }
+
+    m_trayIcon = new QSystemTrayIcon(trayIcon, this);
+    m_trayIcon->setToolTip(QStringLiteral("文件管理器"));
+    m_trayIcon->setContextMenu(m_trayMenu);
+    connect(m_trayIcon, &QSystemTrayIcon::activated, this, &MainWindow::onTrayIconActivated);
+    m_trayIcon->show();
+}
+
+void MainWindow::registerGlobalHotkey()
+{
+#ifdef Q_OS_WIN
+    unregisterGlobalHotkey();
+    createHotkeyWindow();
+
+    if (m_hotkey.isEmpty() || !m_hotkeyHwnd) return;
+
+    int key = m_hotkey[0].key();
+    int mods = m_hotkey[0].keyboardModifiers();
+
+    UINT winMods = 0;
+    if (mods & Qt::ControlModifier) winMods |= MOD_CONTROL;
+    if (mods & Qt::AltModifier) winMods |= MOD_ALT;
+    if (mods & Qt::ShiftModifier) winMods |= MOD_SHIFT;
+    if (mods & Qt::MetaModifier) winMods |= MOD_WIN;
+
+    UINT vk = 0;
+    if (key >= Qt::Key_A && key <= Qt::Key_Z) {
+        vk = 'A' + (key - Qt::Key_A);
+    } else if (key >= Qt::Key_F1 && key <= Qt::Key_F24) {
+        vk = VK_F1 + (key - Qt::Key_F1);
+    } else if (key >= Qt::Key_0 && key <= Qt::Key_9) {
+        vk = '0' + (key - Qt::Key_0);
+    } else if (key == Qt::Key_Space) {
+        vk = VK_SPACE;
+    }
+
+    if (vk != 0) {
+        RegisterHotKey(m_hotkeyHwnd, HOTKEY_ID, winMods, vk);
+    }
+#endif
+}
+
+void MainWindow::unregisterGlobalHotkey()
+{
+#ifdef Q_OS_WIN
+    if (m_hotkeyHwnd) {
+        UnregisterHotKey(m_hotkeyHwnd, HOTKEY_ID);
+    }
+#endif
+}
+
+void MainWindow::createHotkeyWindow()
+{
+#ifdef Q_OS_WIN
+    if (m_hotkeyHwnd) return;
+
+    HINSTANCE hInstance = GetModuleHandle(nullptr);
+    static bool registered = false;
+    if (!registered) {
+        WNDCLASSEX wc = {};
+        wc.cbSize = sizeof(WNDCLASSEX);
+        wc.lpfnWndProc = hotkeyWndProc;
+        wc.hInstance = hInstance;
+        wc.lpszClassName = L"FileManage_HotkeyWindow";
+        RegisterClassEx(&wc);
+        registered = true;
+    }
+
+    m_hotkeyHwnd = CreateWindowEx(
+        0, L"FileManage_HotkeyWindow", L"", 0,
+        0, 0, 0, 0,
+        HWND_MESSAGE, nullptr, hInstance, this);
+#endif
+}
+
+void MainWindow::destroyHotkeyWindow()
+{
+#ifdef Q_OS_WIN
+    if (m_hotkeyHwnd) {
+        DestroyWindow(m_hotkeyHwnd);
+        m_hotkeyHwnd = nullptr;
+    }
+#endif
+}
+
+LRESULT CALLBACK MainWindow::hotkeyWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    if (msg == WM_CREATE) {
+        CREATESTRUCT *cs = reinterpret_cast<CREATESTRUCT*>(lParam);
+        SetWindowLongPtr(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
+        return 0;
+    }
+
+    if (msg == WM_HOTKEY && wParam == HOTKEY_ID) {
+        MainWindow *self = reinterpret_cast<MainWindow*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
+        if (self) {
+            QMetaObject::invokeMethod(self, "toggleWindowVisibility", Qt::QueuedConnection);
+        }
+        return 0;
+    }
+
+    return DefWindowProc(hwnd, msg, wParam, lParam);
+}
+
+void MainWindow::toggleWindowVisibility()
+{
+    if (isVisible() && !isMinimized()) {
+        hide();
+    } else {
+        onShowWindow();
+    }
+}
+
+LRESULT CALLBACK MainWindow::mouseHookProc(int nCode, WPARAM wParam, LPARAM lParam)
+{
+    if (nCode >= 0 && wParam == WM_MBUTTONDOWN) {
+        MSLLHOOKSTRUCT *pMouseStruct = reinterpret_cast<MSLLHOOKSTRUCT*>(lParam);
+        if (pMouseStruct) {
+            HWND hwnd = WindowFromPoint(pMouseStruct->pt);
+            // 只在非窗口区域（桌面/任务栏）点击中键时触发
+            if (!hwnd || GetClassLongPtr(hwnd, GCW_ATOM) == 0) {
+                QMetaObject::invokeMethod(QApplication::instance(), []() {
+                    for (QWidget *w : QApplication::topLevelWidgets()) {
+                        if (MainWindow *mw = qobject_cast<MainWindow*>(w)) {
+                            mw->toggleWindowVisibility();
+                            break;
+                        }
+                    }
+                }, Qt::QueuedConnection);
+            }
+        }
+    }
+    return CallNextHookEx(nullptr, nCode, wParam, lParam);
+}
+
+void MainWindow::installMouseHook()
+{
+#ifdef Q_OS_WIN
+    if (m_mouseHook) return;
+    m_mouseHook = SetWindowsHookEx(WH_MOUSE_LL, mouseHookProc, GetModuleHandle(nullptr), 0);
+#endif
+}
+
+void MainWindow::removeMouseHook()
+{
+#ifdef Q_OS_WIN
+    if (m_mouseHook) {
+        UnhookWindowsHookEx(m_mouseHook);
+        m_mouseHook = nullptr;
+    }
+#endif
+}
+
+void MainWindow::onMouseMiddleButtonChanged(bool enable)
+{
+    m_mouseMiddleButton = enable;
+    if (enable) {
+        installMouseHook();
+    } else {
+        removeMouseHook();
+    }
+}
+
+void MainWindow::onHotkeyChanged(const QKeySequence &keySequence)
+{
+    m_hotkey = keySequence;
+    registerGlobalHotkey();
+}
+
+void MainWindow::onMinimizeToTrayChanged(bool minimize)
+{
+    m_minimizeToTray = minimize;
+    SettingsManager::instance().saveMinimizeToTray(minimize);
+}
+
+void MainWindow::onTrayIconActivated(QSystemTrayIcon::ActivationReason reason)
+{
+    if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
+        onShowWindow();
+    }
+}
+
+void MainWindow::onShowWindow()
+{
+    showNormal();
+    activateWindow();
+    raise();
+}
+
+void MainWindow::onTrayQuit()
+{
+    m_minimizeToTray = false;
+
+    QStringList paths = m_tabWidget->allTabPaths();
+    int currentIndex = m_tabWidget->currentIndex();
+    QList<int> lockedIndices = m_tabWidget->lockedTabIndices();
+    SettingsManager::instance().saveTabs(paths, currentIndex);
+    SettingsManager::instance().saveLockedTabs(lockedIndices);
+
+    if (m_appLauncher) {
+        QList<AppShortcut> shortcuts = m_appLauncher->shortcuts();
+        SettingsManager::instance().saveAppShortcuts(shortcuts);
+    }
+
+    QApplication::quit();
 }

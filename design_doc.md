@@ -60,6 +60,7 @@ FileManage - Qt资源管理器
 | 文件列表视图 | FileListView | 三种视图模式（图标/列表/详细） | src/FileListView.h/.cpp |
 | 地址栏 | PathEdit | 可编辑地址栏，带历史记录和自动补全 | src/PathEdit.h/.cpp |
 | 文件操作 | FileOperationManager | 文件复制、剪切、粘贴、删除、重命名 | src/FileOperationManager.h/.cpp |
+| 配置管理 | SettingsManager | 保存和恢复标签页配置 | src/SettingsManager.h/.cpp |
 
 ### 2.3 数据流
 
@@ -120,7 +121,7 @@ FileManage - Qt资源管理器
 
 | 方法名 | 返回值 | 参数 | 说明 |
 |--------|--------|------|------|
-| closeEvent | void | QCloseEvent* event | 窗口关闭事件处理 |
+| closeEvent | void | QCloseEvent* event | 窗口关闭事件处理，保存标签页配置 |
 
 **私有方法**：
 
@@ -159,13 +160,19 @@ FileManage - Qt资源管理器
 - 创建和管理多个 FileBrowserWidget 实例
 - 处理标签页的打开、关闭、切换
 - 同步标签页标题与当前路径
-- 支持右键上下文菜单
+- 支持标签锁定/解锁功能（锁定后不可关闭，标题显示🔒图标）
+- 支持标签拖动移动位置（锁定状态和自定义标题跟随移动）
+- 支持标签重命名（自定义标题，路径变化后保持不变）
+- 标签栏右侧提供"+"按钮快速新建标签
+- 标签右键菜单提供重命名、锁定/解锁选项
 
 **成员变量**：
 
 | 变量名 | 类型 | 说明 |
 |--------|------|------|
-| m_contextMenu | QMenu* | 右键上下文菜单 |
+| m_lockedTabs | QSet<int> | 被锁定的标签索引集合 |
+| m_customTabTitles | QHash<int, QString> | 自定义标签标题映射 |
+| m_contextTabIndex | int | 当前右键菜单对应的标签索引 |
 
 **公共方法**：
 
@@ -174,29 +181,43 @@ FileManage - Qt资源管理器
 | TabWidget | - | QWidget* parent | 构造函数 |
 | currentBrowser | FileBrowserWidget* | - | 获取当前活动的文件浏览器 |
 | addNewTab | void | QString path = QString() | 新建标签页，默认打开当前路径或主页 |
-| closeCurrentTab | void | - | 关闭当前标签页 |
+| closeCurrentTab | void | - | 关闭当前标签页（锁定的标签不会被关闭） |
+| allTabPaths | QStringList | - | 获取所有标签页的路径列表 |
+| lockedTabIndices | QList<int> | - | 获取被锁定标签的索引列表 |
+| restoreTabs | void | QStringList paths, int currentIndex, QList<int> lockedIndices | 恢复标签页状态（包含锁定状态） |
 
 **保护方法**：
 
 | 方法名 | 返回值 | 参数 | 说明 |
 |--------|--------|------|------|
-| contextMenuEvent | void | QContextMenuEvent* event | 右键菜单事件 |
-| mouseReleaseEvent | void | QMouseEvent* event | 鼠标释放事件（支持中键关闭标签） |
+| contextMenuEvent | void | QContextMenuEvent* event | 右键菜单事件（标签上显示锁定/解锁/关闭菜单） |
+| mouseReleaseEvent | void | QMouseEvent* event | 鼠标释放事件（支持中键关闭未锁定标签） |
 
 **私有方法**：
 
 | 方法名 | 返回值 | 参数 | 说明 |
 |--------|--------|------|------|
-| updateTabTitle | void | int index, QString path | 根据路径更新标签页标题和提示 |
+| updateTabTitle | void | int index, QString path | 根据路径或自定义标题更新标签页标题和提示 |
+| setTabLocked | void | int index, bool locked | 设置标签锁定状态 |
+| isTabLocked | bool | int index | 判断标签是否被锁定 |
+| setTabCustomTitle | void | int index, QString title | 设置标签自定义标题 |
+| showContextMenu | void | QPoint pos, int tabIndex | 显示指定标签的右键菜单 |
+| updateLockedTabIndices | void | int from, int to | 标签移动后同步锁定状态索引 |
+| updateCustomTitleIndices | void | int from, int to | 标签移动后同步自定义标题索引 |
+| removeIndexMappings | void | int removedIndex | 标签关闭后移除并整理锁定/标题索引 |
 
 **槽方法**：
 
 | 方法名 | 参数 | 说明 |
 |--------|------|------|
 | onNewTabTriggered | - | 响应新建标签页菜单动作 |
-| onTabCloseRequested | int index | 关闭指定索引的标签页 |
+| onTabCloseRequested | int index | 关闭指定索引的标签页（忽略锁定的标签） |
 | onCurrentChanged | int index | 切换到指定索引标签页 |
 | onBrowserPathChanged | QString path | 浏览器路径变化时更新标签标题 |
+| onLockTab | - | 锁定当前右键点击的标签 |
+| onUnlockTab | - | 解锁当前右键点击的标签 |
+| onRenameTab | - | 重命名当前右键点击的标签 |
+| onTabMoved | int from, int to | 标签被拖动移动时同步锁定状态索引 |
 
 ---
 
@@ -271,6 +292,7 @@ FileManage - Qt资源管理器
 - 提供图标视图、列表视图、详细信息三种显示模式
 - 处理文件选择、双击打开、右键菜单
 - 支持文件排序
+- 禁用双击触发重命名，双击仅用于导航（进入文件夹或打开文件）
 
 **枚举类型**：
 
@@ -291,6 +313,7 @@ FileManage - Qt资源管理器
 | m_detailView | QTreeView* | 详细信息视图 |
 | m_currentMode | ViewMode | 当前视图模式 |
 | m_currentPath | QString | 当前路径 |
+| m_showHiddenFiles | bool | 是否显示隐藏文件 |
 
 **公共方法**：
 
@@ -301,6 +324,8 @@ FileManage - Qt资源管理器
 | currentPath | QString | - | 获取当前路径 |
 | setViewMode | void | ViewMode mode | 设置视图模式 |
 | viewMode | ViewMode | - | 获取当前视图模式 |
+| setShowHiddenFiles | void | bool show | 设置是否显示隐藏文件 |
+| showHiddenFiles | bool | - | 获取是否显示隐藏文件 |
 | selectedFiles | QList<QFileInfo> | - | 获取选中文件列表 |
 | currentFile | QFileInfo | - | 获取当前文件 |
 | selectPath | void | QString path | 选中指定路径 |
@@ -436,6 +461,39 @@ struct ClipboardData {
 
 ---
 
+### 3.7 SettingsManager
+
+**类定义**：单例类，管理应用程序配置的保存和恢复。
+
+**职责**：
+- 保存和恢复标签页状态（所有标签页路径和当前激活标签）
+- 保存和恢复显示隐藏文件设置
+- 使用 QSettings 存储配置到本地 INI 文件
+
+**成员变量**：
+
+| 变量名 | 类型 | 说明 |
+|--------|------|------|
+| m_settings | QSettings* | 配置存储对象 |
+
+**公共方法**：
+
+| 方法名 | 返回值 | 参数 | 说明 |
+|--------|--------|------|------|
+| instance | SettingsManager& | - | 获取单例实例 |
+| saveTabs | void | QStringList paths, int currentIndex | 保存标签页配置 |
+| loadTabs | QStringList | int& currentIndex | 加载标签页配置 |
+| saveShowHiddenFiles | void | bool show | 保存显示隐藏文件设置 |
+| loadShowHiddenFiles | bool | - | 加载显示隐藏文件设置 |
+| saveLockedTabs | void | QList<int> lockedIndices | 保存被锁定标签的索引列表 |
+| loadLockedTabs | QList<int> | - | 加载被锁定标签的索引列表 |
+| configFilePath | QString | - | 获取配置文件路径 |
+
+**配置文件位置**：
+- Windows: `%APPDATA%/SunCode/FileManage.ini`
+
+---
+
 ## 4. 功能设计
 
 ### 4.1 文件浏览功能
@@ -445,8 +503,13 @@ struct ClipboardData {
 | 多标签页浏览 | 支持同时打开多个文件夹 | TabWidget 管理多个 FileBrowserWidget |
 | 路径导航 | 支持后退、前进、向上一级 | FileBrowserWidget 维护历史记录 |
 | 地址栏输入 | 支持直接输入路径跳转 | PathEdit 带自动补全 |
-| 双击打开 | 双击文件夹进入，双击文件用系统默认程序打开 | FileListView::onActivated |
+| 双击打开 | 双击文件夹进入，双击文件用系统默认程序打开；禁用双击触发重命名 | FileListView::onActivated，setEditTriggers(EditKeyPressed) |
 | 视图切换 | 图标/列表/详细信息三种模式 | FileListView 使用 QStackedWidget |
+| 会话恢复 | 程序启动时恢复上次关闭时的标签页状态 | SettingsManager 保存/加载标签页配置 |
+| 显示隐藏文件 | 默认不显示，可通过视图菜单切换并保存设置 | SettingsManager::saveShowHiddenFiles/loadShowHiddenFiles |
+| 标签锁定 | 右键锁定标签后不可关闭，标题显示🔒图标，锁定状态保存到配置文件 | TabWidget::setTabLocked/isTabLocked + SettingsManager |
+| 标签重命名 | 右键重命名标签，自定义标题路径变化后保持不变 | TabWidget::setTabCustomTitle |
+| 新建标签 | 标签栏右侧"+"按钮快速新建标签 | QToolButton 放在 TabWidget 右上角 |
 
 ### 4.2 文件操作功能
 
@@ -465,9 +528,9 @@ struct ClipboardData {
 | 界面元素 | 描述 | 实现方式 |
 |----------|------|----------|
 | 菜单栏 | 文件、编辑、视图、帮助 | QMenuBar |
-| 工具栏 | 新建标签、复制、粘贴、剪切、删除、新建文件夹 | QToolBar |
 | 状态栏 | 显示当前状态和选中数量 | QStatusBar + QLabel |
 | 右键菜单 | 打开、打开方式、复制、剪切、删除、重命名、新建文件夹 | QMenu |
+| 视图菜单 | 图标视图、列表视图、详细信息、显示隐藏文件（可勾选） | QMenu + QAction |
 
 ---
 
@@ -490,7 +553,9 @@ FileManage/
     ├── PathEdit.h          # 地址栏控件头文件
     ├── PathEdit.cpp        # 地址栏控件实现
     ├── FileOperationManager.h # 文件操作管理器头文件
-    └── FileOperationManager.cpp # 文件操作管理器实现
+    ├── FileOperationManager.cpp # 文件操作管理器实现
+    ├── SettingsManager.h   # 配置管理器头文件
+    └── SettingsManager.cpp # 配置管理器实现
 ```
 
 ---
@@ -567,14 +632,6 @@ CMakeLists.txt 会自动尝试以下路径查找 Qt：
 
 ---
 
-## 8. 版本历史
-
-| 版本 | 日期 | 修改内容 |
-|------|------|----------|
-| 1.0 | 2026-07-08 | 初始版本，实现完整的文件浏览和操作功能 |
-
----
-
-## 9. 文档与代码一致性
+## 8. 文档与代码一致性
 
 本设计文档基于实际代码生成，所有类、方法、变量的定义均与源码保持一致。后续代码修改应同步更新本文档，确保文档与实现的一致性。
