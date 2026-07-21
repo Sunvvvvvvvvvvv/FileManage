@@ -22,6 +22,10 @@ void IconItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opti
     // 绘制背景
     if (opt.state & QStyle::State_Selected) {
         painter->fillRect(opt.rect, opt.palette.brush(QPalette::Highlight));
+    } else if (opt.state & QStyle::State_MouseOver) {
+        QColor hoverColor = opt.palette.color(QPalette::Highlight);
+        hoverColor.setAlpha(40);
+        painter->fillRect(opt.rect, hoverColor);
     }
 
     // 绘制图标

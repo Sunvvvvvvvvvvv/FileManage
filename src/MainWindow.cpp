@@ -1,6 +1,8 @@
 #include "MainWindow.h"
 #include "FileBrowserWidget.h"
+#include "SplitViewContainer.h"
 #include "SettingsManager.h"
+#include "StyleManager.h"
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QCloseEvent>
@@ -40,6 +42,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_appLauncher, &AppLauncherWidget::hotkeyChanged, this, &MainWindow::onHotkeyChanged);
     connect(m_appLauncher, &AppLauncherWidget::minimizeToTrayChanged, this, &MainWindow::onMinimizeToTrayChanged);
     connect(m_appLauncher, &AppLauncherWidget::mouseMiddleButtonChanged, this, &MainWindow::onMouseMiddleButtonChanged);
+    connect(m_appLauncher, &AppLauncherWidget::themeChanged, this, &MainWindow::onThemeChanged);
 
     QList<AppShortcut> shortcuts = SettingsManager::instance().loadAppShortcuts();
     m_appLauncher->loadShortcuts(shortcuts);
@@ -56,7 +59,15 @@ MainWindow::MainWindow(QWidget *parent)
     int currentIndex = 0;
     QStringList paths = SettingsManager::instance().loadTabs(currentIndex);
     QList<int> lockedIndices = SettingsManager::instance().loadLockedTabs();
-    m_tabWidget->restoreTabs(paths, currentIndex, lockedIndices);
+    QList<int> splitModes = SettingsManager::instance().loadSplitModes();
+    QStringList secondaryPaths = SettingsManager::instance().loadSecondaryPaths();
+    QStringList thirdPaths = SettingsManager::instance().loadThirdPaths();
+    QStringList fourthPaths = SettingsManager::instance().loadFourthPaths();
+    QList<int> tabTypes = SettingsManager::instance().loadTabTypes();
+    QStringList noteContents = SettingsManager::instance().loadNoteContents();
+    m_tabWidget->restoreTabs(paths, currentIndex, lockedIndices, splitModes,
+                             secondaryPaths, thirdPaths, fourthPaths,
+                             tabTypes, noteContents);
 
     bool showHidden = SettingsManager::instance().loadShowHiddenFiles();
     onShowHiddenFiles(showHidden);
@@ -298,9 +309,9 @@ void MainWindow::onNewFolder()
 void MainWindow::onShowHiddenFiles(bool show)
 {
     for (int i = 0; i < m_tabWidget->count(); ++i) {
-        FileBrowserWidget *browser = qobject_cast<FileBrowserWidget*>(m_tabWidget->widget(i));
-        if (browser) {
-            browser->setShowHiddenFiles(show);
+        SplitViewContainer *container = m_tabWidget->containerAt(i);
+        if (container) {
+            container->setShowHiddenFiles(show);
         }
     }
     SettingsManager::instance().saveShowHiddenFiles(show);
@@ -309,9 +320,9 @@ void MainWindow::onShowHiddenFiles(bool show)
 void MainWindow::onIconSizeChanged(int size)
 {
     for (int i = 0; i < m_tabWidget->count(); ++i) {
-        FileBrowserWidget *browser = qobject_cast<FileBrowserWidget*>(m_tabWidget->widget(i));
-        if (browser) {
-            browser->setIconSize(size);
+        SplitViewContainer *container = m_tabWidget->containerAt(i);
+        if (container) {
+            container->setIconSize(size);
         }
     }
     SettingsManager::instance().saveIconSize(size);
@@ -328,8 +339,20 @@ void MainWindow::closeEvent(QCloseEvent *event)
     QStringList paths = m_tabWidget->allTabPaths();
     int currentIndex = m_tabWidget->currentIndex();
     QList<int> lockedIndices = m_tabWidget->lockedTabIndices();
+    QList<int> splitModes = m_tabWidget->tabSplitModes();
+    QStringList secondaryPaths = m_tabWidget->allTabSplitPaths();
+    QStringList thirdPaths = m_tabWidget->allTabThirdPaths();
+    QStringList fourthPaths = m_tabWidget->allTabFourthPaths();
+    QList<int> tabTypes = m_tabWidget->tabTypes();
+    QStringList noteContents = m_tabWidget->allNoteContents();
     SettingsManager::instance().saveTabs(paths, currentIndex);
     SettingsManager::instance().saveLockedTabs(lockedIndices);
+    SettingsManager::instance().saveSplitModes(splitModes);
+    SettingsManager::instance().saveSecondaryPaths(secondaryPaths);
+    SettingsManager::instance().saveThirdPaths(thirdPaths);
+    SettingsManager::instance().saveFourthPaths(fourthPaths);
+    SettingsManager::instance().saveTabTypes(tabTypes);
+    SettingsManager::instance().saveNoteContents(noteContents);
 
     if (m_appLauncher) {
         QList<AppShortcut> shortcuts = m_appLauncher->shortcuts();
@@ -533,6 +556,11 @@ void MainWindow::onMouseMiddleButtonChanged(bool enable)
     }
 }
 
+void MainWindow::onThemeChanged(int theme)
+{
+    StyleManager::instance().applyTheme(static_cast<StyleManager::Theme>(theme));
+}
+
 void MainWindow::onHotkeyChanged(const QKeySequence &keySequence)
 {
     m_hotkey = keySequence;
@@ -566,8 +594,20 @@ void MainWindow::onTrayQuit()
     QStringList paths = m_tabWidget->allTabPaths();
     int currentIndex = m_tabWidget->currentIndex();
     QList<int> lockedIndices = m_tabWidget->lockedTabIndices();
+    QList<int> splitModes = m_tabWidget->tabSplitModes();
+    QStringList secondaryPaths = m_tabWidget->allTabSplitPaths();
+    QStringList thirdPaths = m_tabWidget->allTabThirdPaths();
+    QStringList fourthPaths = m_tabWidget->allTabFourthPaths();
+    QList<int> tabTypes = m_tabWidget->tabTypes();
+    QStringList noteContents = m_tabWidget->allNoteContents();
     SettingsManager::instance().saveTabs(paths, currentIndex);
     SettingsManager::instance().saveLockedTabs(lockedIndices);
+    SettingsManager::instance().saveSplitModes(splitModes);
+    SettingsManager::instance().saveSecondaryPaths(secondaryPaths);
+    SettingsManager::instance().saveThirdPaths(thirdPaths);
+    SettingsManager::instance().saveFourthPaths(fourthPaths);
+    SettingsManager::instance().saveTabTypes(tabTypes);
+    SettingsManager::instance().saveNoteContents(noteContents);
 
     if (m_appLauncher) {
         QList<AppShortcut> shortcuts = m_appLauncher->shortcuts();

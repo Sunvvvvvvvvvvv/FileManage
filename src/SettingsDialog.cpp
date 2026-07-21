@@ -16,7 +16,7 @@ SettingsDialog::SettingsDialog(QWidget *parent)
 void SettingsDialog::setupUi()
 {
     setWindowTitle(QStringLiteral("设置"));
-    resize(400, 300);
+    resize(400, 400);
     setModal(true);
 
     m_tabWidget = new QTabWidget(this);
@@ -45,6 +45,31 @@ void SettingsDialog::setupSettingsPage()
 {
     QWidget *page = new QWidget(this);
     QVBoxLayout *layout = new QVBoxLayout(page);
+
+    // 主题设置
+    QLabel *themeLabel = new QLabel(QStringLiteral("主题"), page);
+    layout->addWidget(themeLabel);
+
+    m_themeGroup = new QButtonGroup(this);
+    m_themeGroup->setExclusive(true);
+
+    m_radioDarkTheme = new QRadioButton(QStringLiteral("暗色主题"), page);
+    m_themeGroup->addButton(m_radioDarkTheme, 0);
+
+    m_radioLightTheme = new QRadioButton(QStringLiteral("亮色主题"), page);
+    m_themeGroup->addButton(m_radioLightTheme, 1);
+
+    m_originalTheme = SettingsManager::instance().loadTheme();
+    if (m_originalTheme == 1) {
+        m_radioLightTheme->setChecked(true);
+    } else {
+        m_radioDarkTheme->setChecked(true);
+    }
+
+    layout->addWidget(m_radioDarkTheme);
+    layout->addWidget(m_radioLightTheme);
+
+    layout->addSpacing(16);
 
     m_chkShowHiddenFiles = new QCheckBox(QStringLiteral("显示隐藏文件"), page);
     m_originalShowHidden = SettingsManager::instance().loadShowHiddenFiles();
@@ -161,19 +186,33 @@ void SettingsDialog::onIconSizeChanged(int id)
 
 void SettingsDialog::onOkClicked()
 {
+    m_originalShowHidden = m_chkShowHiddenFiles->isChecked();
     emit minimizeToTrayChanged(m_chkMinimizeToTray->isChecked());
+    m_originalMinimizeToTray = m_chkMinimizeToTray->isChecked();
 
     QKeySequence seq = m_hotkeyEdit->keySequence();
     if (seq != m_originalHotkey) {
         SettingsManager::instance().saveHotkey(seq.toString());
         emit hotkeyChanged(seq);
+        m_originalHotkey = seq;
     }
 
     bool mouseMiddle = m_chkMouseMiddleButton->isChecked();
     if (mouseMiddle != m_originalMouseMiddleButton) {
         SettingsManager::instance().saveMouseMiddleButton(mouseMiddle);
         emit mouseMiddleButtonChanged(mouseMiddle);
+        m_originalMouseMiddleButton = mouseMiddle;
     }
+
+    int theme = m_themeGroup->checkedId();
+    if (theme != m_originalTheme) {
+        SettingsManager::instance().saveTheme(theme);
+        emit themeChanged(theme);
+        m_originalTheme = theme;
+    }
+
+    int iconSize = m_iconSizeGroup->checkedId();
+    m_originalIconSize = iconSize;
 
     accept();
 }
@@ -185,5 +224,11 @@ void SettingsDialog::onCancelClicked()
     emit minimizeToTrayChanged(m_originalMinimizeToTray);
     emit hotkeyChanged(m_originalHotkey);
     emit mouseMiddleButtonChanged(m_originalMouseMiddleButton);
+
+    // 恢复主题
+    if (m_themeGroup->checkedId() != m_originalTheme) {
+        emit themeChanged(m_originalTheme);
+    }
+
     reject();
 }

@@ -3,6 +3,7 @@
 #include <QFile>
 #include "MainWindow.h"
 #include "StyleManager.h"
+#include "SettingsManager.h"
 #include <QSvgRenderer>
 #include <QPixmap>
 #include <QDir>
@@ -28,8 +29,8 @@ int main(int argc, char *argv[])
         app.setWindowIcon(QIcon(pixmap));
     }
 
-    StyleManager::instance().loadStyleSheet();
-    app.setStyleSheet(StyleManager::instance().styleSheet());
+    int savedTheme = SettingsManager::instance().loadTheme();
+    StyleManager::instance().applyTheme(static_cast<StyleManager::Theme>(savedTheme));
 
     MainWindow window;
     window.show();

@@ -36,6 +36,27 @@ public:
     void saveMouseMiddleButton(bool enable);
     bool loadMouseMiddleButton();
 
+    void saveSplitModes(const QList<int> &splitModes);
+    QList<int> loadSplitModes();
+
+    void saveSecondaryPaths(const QStringList &paths);
+    QStringList loadSecondaryPaths();
+
+    void saveThirdPaths(const QStringList &paths);
+    QStringList loadThirdPaths();
+
+    void saveFourthPaths(const QStringList &paths);
+    QStringList loadFourthPaths();
+
+    void saveTabTypes(const QList<int> &types);
+    QList<int> loadTabTypes();
+
+    void saveNoteContents(const QStringList &contents);
+    QStringList loadNoteContents();
+
+    void saveTheme(int theme);
+    int loadTheme();
+
     QString configFilePath() const;
 
 private:

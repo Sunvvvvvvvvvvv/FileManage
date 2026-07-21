@@ -47,6 +47,7 @@ private slots:
     void onHotkeyChanged(const QKeySequence &keySequence);
     void onMinimizeToTrayChanged(bool minimize);
     void onMouseMiddleButtonChanged(bool enable);
+    void onThemeChanged(int theme);
 
     void onTrayIconActivated(QSystemTrayIcon::ActivationReason reason);
     void onShowWindow();

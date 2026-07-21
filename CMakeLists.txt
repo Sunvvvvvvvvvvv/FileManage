@@ -59,6 +59,8 @@ set(SOURCES
     src/SettingsDialog.cpp
     src/StyleManager.cpp
     src/IconItemDelegate.cpp
+    src/SplitViewContainer.cpp
+    src/NoteEditorWidget.cpp
 )
 
 set(HEADERS
@@ -75,6 +77,8 @@ set(HEADERS
     src/SettingsDialog.h
     src/StyleManager.h
     src/IconItemDelegate.h
+    src/SplitViewContainer.h
+    src/NoteEditorWidget.h
 )
 
 add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
@@ -90,14 +94,13 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
     WIN32_EXECUTABLE TRUE
 )
 
-file(COPY ${CMAKE_SOURCE_DIR}/resources/style.qss
-     DESTINATION ${CMAKE_BINARY_DIR})
-
-file(COPY ${CMAKE_SOURCE_DIR}/resources/gear.svg
-     DESTINATION ${CMAKE_BINARY_DIR})
-
-file(COPY ${CMAKE_SOURCE_DIR}/resources/folder.svg
-     DESTINATION ${CMAKE_BINARY_DIR})
-
-file(COPY ${CMAKE_SOURCE_DIR}/resources/help.html
-     DESTINATION ${CMAKE_BINARY_DIR})
+# 构建时自动复制资源文件，确保 QSS 等修改能及时生效
+set(RESOURCE_FILES style.qss dark.qss light.qss gear.svg folder.svg help.html)
+foreach(RES ${RESOURCE_FILES})
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/resources/${RES}"
+            "${CMAKE_BINARY_DIR}/${RES}"
+        COMMENT "Copying ${RES}"
+    )
+endforeach()

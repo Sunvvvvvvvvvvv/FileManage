@@ -76,14 +76,10 @@ void FileBrowserWidget::createToolBar()
     connect(refreshBtn, &QToolButton::clicked, this, &FileBrowserWidget::refresh);
     m_toolBar->addWidget(refreshBtn);
 
-    m_toolBar->addSeparator();
-
     // Path edit
     m_pathEdit = new PathEdit(this);
     connect(m_pathEdit, &PathEdit::pathActivated, this, &FileBrowserWidget::onPathActivated);
     m_toolBar->addWidget(m_pathEdit);
-
-    m_toolBar->addSeparator();
 
     // View mode selector
     m_viewSelector = new QComboBox(this);

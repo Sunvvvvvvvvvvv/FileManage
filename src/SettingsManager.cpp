@@ -191,6 +191,144 @@ bool SettingsManager::loadMouseMiddleButton()
     return enable;
 }
 
+void SettingsManager::saveSplitModes(const QList<int> &splitModes)
+{
+    m_settings->beginGroup(QStringLiteral("Tabs"));
+    QVariantList list;
+    for (int mode : splitModes) {
+        list.append(mode);
+    }
+    m_settings->setValue(QStringLiteral("splitModes"), list);
+    m_settings->endGroup();
+    m_settings->sync();
+}
+
+QList<int> SettingsManager::loadSplitModes()
+{
+    m_settings->beginGroup(QStringLiteral("Tabs"));
+    QVariantList list = m_settings->value(QStringLiteral("splitModes")).toList();
+    m_settings->endGroup();
+
+    QList<int> modes;
+    for (const QVariant &v : list) {
+        bool ok = false;
+        int mode = v.toInt(&ok);
+        if (ok) {
+            modes.append(mode);
+        }
+    }
+    return modes;
+}
+
+void SettingsManager::saveSecondaryPaths(const QStringList &paths)
+{
+    m_settings->beginGroup(QStringLiteral("Tabs"));
+    m_settings->setValue(QStringLiteral("secondaryPaths"), paths);
+    m_settings->endGroup();
+    m_settings->sync();
+}
+
+QStringList SettingsManager::loadSecondaryPaths()
+{
+    m_settings->beginGroup(QStringLiteral("Tabs"));
+    QStringList paths = m_settings->value(QStringLiteral("secondaryPaths")).toStringList();
+    m_settings->endGroup();
+    return paths;
+}
+
+void SettingsManager::saveThirdPaths(const QStringList &paths)
+{
+    m_settings->beginGroup(QStringLiteral("Tabs"));
+    m_settings->setValue(QStringLiteral("thirdPaths"), paths);
+    m_settings->endGroup();
+    m_settings->sync();
+}
+
+QStringList SettingsManager::loadThirdPaths()
+{
+    m_settings->beginGroup(QStringLiteral("Tabs"));
+    QStringList paths = m_settings->value(QStringLiteral("thirdPaths")).toStringList();
+    m_settings->endGroup();
+    return paths;
+}
+
+void SettingsManager::saveFourthPaths(const QStringList &paths)
+{
+    m_settings->beginGroup(QStringLiteral("Tabs"));
+    m_settings->setValue(QStringLiteral("fourthPaths"), paths);
+    m_settings->endGroup();
+    m_settings->sync();
+}
+
+QStringList SettingsManager::loadFourthPaths()
+{
+    m_settings->beginGroup(QStringLiteral("Tabs"));
+    QStringList paths = m_settings->value(QStringLiteral("fourthPaths")).toStringList();
+    m_settings->endGroup();
+    return paths;
+}
+
+void SettingsManager::saveTabTypes(const QList<int> &types)
+{
+    m_settings->beginGroup(QStringLiteral("Tabs"));
+    QVariantList list;
+    for (int type : types) {
+        list.append(type);
+    }
+    m_settings->setValue(QStringLiteral("tabTypes"), list);
+    m_settings->endGroup();
+    m_settings->sync();
+}
+
+QList<int> SettingsManager::loadTabTypes()
+{
+    m_settings->beginGroup(QStringLiteral("Tabs"));
+    QVariantList list = m_settings->value(QStringLiteral("tabTypes")).toList();
+    m_settings->endGroup();
+
+    QList<int> types;
+    for (const QVariant &v : list) {
+        bool ok = false;
+        int type = v.toInt(&ok);
+        if (ok) {
+            types.append(type);
+        }
+    }
+    return types;
+}
+
+void SettingsManager::saveNoteContents(const QStringList &contents)
+{
+    m_settings->beginGroup(QStringLiteral("Tabs"));
+    m_settings->setValue(QStringLiteral("noteContents"), contents);
+    m_settings->endGroup();
+    m_settings->sync();
+}
+
+QStringList SettingsManager::loadNoteContents()
+{
+    m_settings->beginGroup(QStringLiteral("Tabs"));
+    QStringList contents = m_settings->value(QStringLiteral("noteContents")).toStringList();
+    m_settings->endGroup();
+    return contents;
+}
+
+void SettingsManager::saveTheme(int theme)
+{
+    m_settings->beginGroup(QStringLiteral("Settings"));
+    m_settings->setValue(QStringLiteral("theme"), theme);
+    m_settings->endGroup();
+    m_settings->sync();
+}
+
+int SettingsManager::loadTheme()
+{
+    m_settings->beginGroup(QStringLiteral("Settings"));
+    int theme = m_settings->value(QStringLiteral("theme"), 0).toInt();
+    m_settings->endGroup();
+    return theme;
+}
+
 QString SettingsManager::configFilePath() const
 {
     return m_settings->fileName();

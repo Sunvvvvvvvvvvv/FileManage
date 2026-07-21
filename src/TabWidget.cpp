@@ -1,5 +1,7 @@
 #include "TabWidget.h"
 #include "FileBrowserWidget.h"
+#include "SplitViewContainer.h"
+#include "NoteEditorWidget.h"
 #include <QMouseEvent>
 #include <QTabBar>
 #include <QDir>
@@ -25,13 +27,22 @@ TabWidget::TabWidget(QWidget *parent)
     addBtn->setAutoRaise(true);
     connect(addBtn, &QToolButton::clicked, this, &TabWidget::onNewTabTriggered);
     setCornerWidget(addBtn, Qt::TopRightCorner);
-
-    // 不在构造函数中添加初始标签页，由 MainWindow 调用 restoreTabs 来恢复
 }
 
 FileBrowserWidget* TabWidget::currentBrowser() const
 {
-    return qobject_cast<FileBrowserWidget*>(currentWidget());
+    SplitViewContainer *container = currentContainer();
+    return container ? container->focusedBrowser() : nullptr;
+}
+
+SplitViewContainer* TabWidget::currentContainer() const
+{
+    return qobject_cast<SplitViewContainer*>(currentWidget());
+}
+
+SplitViewContainer* TabWidget::containerAt(int index) const
+{
+    return qobject_cast<SplitViewContainer*>(widget(index));
 }
 
 void TabWidget::addNewTab(const QString &path)
@@ -42,13 +53,26 @@ void TabWidget::addNewTab(const QString &path)
         targetPath = current ? current->currentPath() : QDir::homePath();
     }
 
-    auto *browser = new FileBrowserWidget(targetPath, this);
-    connect(browser, &FileBrowserWidget::pathChanged, this, &TabWidget::onBrowserPathChanged);
-    connect(browser, &FileBrowserWidget::openNewTabRequested, this, &TabWidget::addNewTab);
+    auto *container = new SplitViewContainer(targetPath, this);
+    connect(container, &SplitViewContainer::pathChanged, this, &TabWidget::onBrowserPathChanged);
+    connect(container, &SplitViewContainer::openNewTabRequested, this, &TabWidget::addNewTab);
 
-    int index = addTab(browser, QStringLiteral("浏览"));
+    int index = addTab(container, QStringLiteral("浏览"));
+    m_tabTypes.insert(index, BrowserTab);
     setCurrentIndex(index);
     updateTabTitle(index, targetPath);
+}
+
+void TabWidget::addNoteTab(const QString &content)
+{
+    auto *editor = new NoteEditorWidget(this);
+    if (!content.isEmpty()) {
+        editor->setContent(content);
+    }
+
+    int index = addTab(editor, QStringLiteral("📝 便签"));
+    m_tabTypes.insert(index, NoteTab);
+    setCurrentIndex(index);
 }
 
 void TabWidget::onNewTabTriggered()
@@ -73,9 +97,10 @@ void TabWidget::onTabCloseRequested(int index)
     if (count() <= 1) {
         // Don't close the last tab, just reset it
         QWidget *w = widget(index);
-        auto *browser = qobject_cast<FileBrowserWidget*>(w);
-        if (browser) {
-            browser->setPath(QDir::homePath());
+        auto *container = qobject_cast<SplitViewContainer*>(w);
+        if (container) {
+            container->unsplit();
+            container->primaryBrowser()->setPath(QDir::homePath());
         }
         return;
     }
@@ -92,19 +117,19 @@ void TabWidget::onCurrentChanged(int index)
 {
     if (index < 0) return;
 
-    QWidget *w = widget(index);
-    auto *browser = qobject_cast<FileBrowserWidget*>(w);
-    if (browser) {
-        emit browser->pathChanged(browser->currentPath());
+    SplitViewContainer *container = containerAt(index);
+    if (container && container->focusedBrowser()) {
+        emit container->pathChanged(container->focusedBrowser()->currentPath());
     }
 }
 
 void TabWidget::onBrowserPathChanged(const QString &path)
 {
-    FileBrowserWidget *browser = qobject_cast<FileBrowserWidget*>(sender());
-    if (!browser) return;
+    // sender 是 SplitViewContainer
+    auto *container = qobject_cast<SplitViewContainer*>(sender());
+    if (!container) return;
 
-    int index = indexOf(browser);
+    int index = indexOf(container);
     if (index >= 0) {
         updateTabTitle(index, path);
     }
@@ -128,15 +153,13 @@ void TabWidget::onRenameTab()
 {
     if (m_contextTabIndex < 0 || m_contextTabIndex >= count()) return;
 
-    QWidget *w = widget(m_contextTabIndex);
-    auto *browser = qobject_cast<FileBrowserWidget*>(w);
-    if (!browser) return;
-
     QString currentTitle = m_customTabTitles.value(m_contextTabIndex, QString());
     if (currentTitle.isEmpty()) {
         currentTitle = tabText(m_contextTabIndex);
-        // 移除可能存在的锁定前缀
         if (currentTitle.startsWith(QStringLiteral("🔒 "))) {
+            currentTitle = currentTitle.mid(3);
+        }
+        if (currentTitle.startsWith(QStringLiteral("📝 "))) {
             currentTitle = currentTitle.mid(3);
         }
     }
@@ -154,6 +177,7 @@ void TabWidget::onTabMoved(int from, int to)
 {
     updateLockedTabIndices(from, to);
     updateCustomTitleIndices(from, to);
+    updateTabTypeIndices(from, to);
 }
 
 void TabWidget::updateLockedTabIndices(int from, int to)
@@ -195,6 +219,26 @@ void TabWidget::updateCustomTitleIndices(int from, int to)
     m_customTabTitles = newTitles;
 }
 
+void TabWidget::updateTabTypeIndices(int from, int to)
+{
+    if (from == to) return;
+
+    QHash<int, TabType> newTypes;
+    for (auto it = m_tabTypes.begin(); it != m_tabTypes.end(); ++it) {
+        int idx = it.key();
+        if (idx == from) {
+            newTypes.insert(to, it.value());
+        } else if (from < to && idx > from && idx <= to) {
+            newTypes.insert(idx - 1, it.value());
+        } else if (from > to && idx >= to && idx < from) {
+            newTypes.insert(idx + 1, it.value());
+        } else {
+            newTypes.insert(idx, it.value());
+        }
+    }
+    m_tabTypes = newTypes;
+}
+
 void TabWidget::removeIndexMappings(int removedIndex)
 {
     QSet<int> newLocked;
@@ -217,6 +261,17 @@ void TabWidget::removeIndexMappings(int removedIndex)
         }
     }
     m_customTabTitles = newTitles;
+
+    QHash<int, TabType> newTypes;
+    for (auto it = m_tabTypes.begin(); it != m_tabTypes.end(); ++it) {
+        int idx = it.key();
+        if (idx < removedIndex) {
+            newTypes.insert(idx, it.value());
+        } else if (idx > removedIndex) {
+            newTypes.insert(idx - 1, it.value());
+        }
+    }
+    m_tabTypes = newTypes;
 }
 
 void TabWidget::updateTabTitle(int index, const QString &path)
@@ -231,6 +286,12 @@ void TabWidget::updateTabTitle(int index, const QString &path)
             title = path;
         }
     }
+
+    SplitViewContainer *container = containerAt(index);
+    if (container && container->splitMode() != SplitViewContainer::NoSplit) {
+        title += QStringLiteral(" | ⧉");
+    }
+
     if (isTabLocked(index)) {
         title = QStringLiteral("🔒 ") + title;
     }
@@ -244,9 +305,9 @@ void TabWidget::contextMenuEvent(QContextMenuEvent *event)
     if (tabIndex >= 0) {
         showContextMenu(event->globalPos(), tabIndex);
     } else {
-        // 空白区域右键，显示新建标签菜单
         QMenu menu(this);
         menu.addAction(QStringLiteral("新建标签页"), this, &TabWidget::onNewTabTriggered);
+        menu.addAction(QStringLiteral("新建便签"), this, [this]() { addNoteTab(); });
         menu.exec(event->globalPos());
     }
 }
@@ -264,6 +325,44 @@ void TabWidget::showContextMenu(const QPoint &pos, int tabIndex)
         menu.addAction(QStringLiteral("解锁标签"), this, &TabWidget::onUnlockTab);
     } else {
         menu.addAction(QStringLiteral("锁定标签"), this, &TabWidget::onLockTab);
+    }
+
+    menu.addSeparator();
+
+    // 分屏菜单
+    SplitViewContainer *container = containerAt(tabIndex);
+    if (container) {
+        QMenu *splitMenu = menu.addMenu(QStringLiteral("分屏"));
+
+        SplitViewContainer::SplitMode currentMode = container->splitMode();
+
+        QAction *actNoSplit = splitMenu->addAction(QStringLiteral("不分屏"));
+        actNoSplit->setCheckable(true);
+        actNoSplit->setChecked(currentMode == SplitViewContainer::NoSplit);
+        connect(actNoSplit, &QAction::triggered, this, [container]() {
+            container->unsplit();
+        });
+
+        QAction *actHorizontal = splitMenu->addAction(QStringLiteral("左右分屏"));
+        actHorizontal->setCheckable(true);
+        actHorizontal->setChecked(currentMode == SplitViewContainer::HorizontalSplit);
+        connect(actHorizontal, &QAction::triggered, this, [container]() {
+            container->splitHorizontal();
+        });
+
+        QAction *actVertical = splitMenu->addAction(QStringLiteral("上下分屏"));
+        actVertical->setCheckable(true);
+        actVertical->setChecked(currentMode == SplitViewContainer::VerticalSplit);
+        connect(actVertical, &QAction::triggered, this, [container]() {
+            container->splitVertical();
+        });
+
+        QAction *actQuarter = splitMenu->addAction(QStringLiteral("四分屏"));
+        actQuarter->setCheckable(true);
+        actQuarter->setChecked(currentMode == SplitViewContainer::QuarterSplit);
+        connect(actQuarter, &QAction::triggered, this, [container]() {
+            container->splitQuarter();
+        });
     }
 
     menu.exec(pos);
@@ -287,25 +386,21 @@ void TabWidget::setTabLocked(int index, bool locked)
 
     if (locked) {
         m_lockedTabs.insert(index);
-        // 移除关闭按钮
         QWidget *oldBtn = tabBar()->tabButton(index, QTabBar::RightSide);
         if (oldBtn) {
             oldBtn->setVisible(false);
         }
     } else {
         m_lockedTabs.remove(index);
-        // 恢复关闭按钮
         QWidget *oldBtn = tabBar()->tabButton(index, QTabBar::RightSide);
         if (oldBtn) {
             oldBtn->setVisible(true);
         }
     }
 
-    // 更新标题显示锁图标
-    QWidget *w = widget(index);
-    auto *browser = qobject_cast<FileBrowserWidget*>(w);
-    if (browser) {
-        updateTabTitle(index, browser->currentPath());
+    SplitViewContainer *container = containerAt(index);
+    if (container && container->focusedBrowser()) {
+        updateTabTitle(index, container->focusedBrowser()->currentPath());
     }
 }
 
@@ -315,10 +410,9 @@ void TabWidget::setTabCustomTitle(int index, const QString &title)
 
     m_customTabTitles.insert(index, title);
 
-    QWidget *w = widget(index);
-    auto *browser = qobject_cast<FileBrowserWidget*>(w);
-    if (browser) {
-        updateTabTitle(index, browser->currentPath());
+    SplitViewContainer *container = containerAt(index);
+    if (container && container->focusedBrowser()) {
+        updateTabTitle(index, container->focusedBrowser()->currentPath());
     }
 }
 
@@ -331,13 +425,69 @@ QStringList TabWidget::allTabPaths() const
 {
     QStringList paths;
     for (int i = 0; i < count(); ++i) {
-        QWidget *w = widget(i);
-        auto *browser = qobject_cast<FileBrowserWidget*>(w);
-        if (browser) {
-            paths.append(browser->currentPath());
+        SplitViewContainer *container = containerAt(i);
+        if (container) {
+            paths.append(container->primaryBrowser()->currentPath());
         }
     }
     return paths;
+}
+
+QStringList TabWidget::allTabSplitPaths() const
+{
+    QStringList paths;
+    for (int i = 0; i < count(); ++i) {
+        SplitViewContainer *container = containerAt(i);
+        if (container && container->secondaryBrowser()
+            && container->splitMode() != SplitViewContainer::NoSplit) {
+            paths.append(container->secondaryBrowser()->currentPath());
+        } else {
+            paths.append(QString());
+        }
+    }
+    return paths;
+}
+
+QStringList TabWidget::allTabThirdPaths() const
+{
+    QStringList paths;
+    for (int i = 0; i < count(); ++i) {
+        SplitViewContainer *container = containerAt(i);
+        if (container && container->thirdBrowser()
+            && container->splitMode() == SplitViewContainer::QuarterSplit) {
+            paths.append(container->thirdBrowser()->currentPath());
+        } else {
+            paths.append(QString());
+        }
+    }
+    return paths;
+}
+
+QStringList TabWidget::allTabFourthPaths() const
+{
+    QStringList paths;
+    for (int i = 0; i < count(); ++i) {
+        SplitViewContainer *container = containerAt(i);
+        if (container && container->fourthBrowser()
+            && container->splitMode() == SplitViewContainer::QuarterSplit) {
+            paths.append(container->fourthBrowser()->currentPath());
+        } else {
+            paths.append(QString());
+        }
+    }
+    return paths;
+}
+
+QList<int> TabWidget::tabSplitModes() const
+{
+    QList<int> modes;
+    for (int i = 0; i < count(); ++i) {
+        SplitViewContainer *container = containerAt(i);
+        if (container) {
+            modes.append(static_cast<int>(container->splitMode()));
+        }
+    }
+    return modes;
 }
 
 QList<int> TabWidget::lockedTabIndices() const
@@ -349,11 +499,54 @@ QList<int> TabWidget::lockedTabIndices() const
     return list;
 }
 
-void TabWidget::restoreTabs(const QStringList &paths, int currentIndex, const QList<int> &lockedIndices)
+QList<int> TabWidget::tabTypes() const
 {
-    // 清空现有标签页、锁定状态和自定义标题
+    QList<int> types;
+    for (int i = 0; i < count(); ++i) {
+        types.append(static_cast<int>(tabTypeAt(i)));
+    }
+    return types;
+}
+
+QStringList TabWidget::allNoteContents() const
+{
+    QStringList contents;
+    for (int i = 0; i < count(); ++i) {
+        NoteEditorWidget *note = noteAt(i);
+        if (note) {
+            contents.append(note->content());
+        } else {
+            contents.append(QString());
+        }
+    }
+    return contents;
+}
+
+TabWidget::TabType TabWidget::tabTypeAt(int index) const
+{
+    if (m_tabTypes.contains(index)) {
+        return m_tabTypes.value(index);
+    }
+    return BrowserTab;
+}
+
+NoteEditorWidget* TabWidget::noteAt(int index) const
+{
+    return qobject_cast<NoteEditorWidget*>(widget(index));
+}
+
+void TabWidget::restoreTabs(const QStringList &paths, int currentIndex,
+                             const QList<int> &lockedIndices,
+                             const QList<int> &splitModes,
+                             const QStringList &secondaryPaths,
+                             const QStringList &thirdPaths,
+                             const QStringList &fourthPaths,
+                             const QList<int> &tabTypes,
+                             const QStringList &noteContents)
+{
     m_lockedTabs.clear();
     m_customTabTitles.clear();
+    m_tabTypes.clear();
 
     while (count() > 0) {
         QWidget *w = widget(0);
@@ -363,9 +556,36 @@ void TabWidget::restoreTabs(const QStringList &paths, int currentIndex, const QL
         }
     }
 
-    // 恢复标签页
-    for (const QString &path : paths) {
-        addNewTab(path);
+    for (int i = 0; i < paths.size(); ++i) {
+        int type = BrowserTab;
+        if (i < tabTypes.size()) {
+            type = tabTypes[i];
+        }
+
+        if (type == NoteTab) {
+            QString content;
+            if (i < noteContents.size()) {
+                content = noteContents[i];
+            }
+            addNoteTab(content);
+        } else {
+            addNewTab(paths[i]);
+
+            // 恢复分屏状态
+            if (i < splitModes.size()) {
+                int mode = splitModes[i];
+                if (mode != SplitViewContainer::NoSplit) {
+                    QString secPath = (i < secondaryPaths.size()) ? secondaryPaths[i] : QString();
+                    QString thirdPath = (i < thirdPaths.size()) ? thirdPaths[i] : QString();
+                    QString fourthPath = (i < fourthPaths.size()) ? fourthPaths[i] : QString();
+                    SplitViewContainer *container = containerAt(count() - 1);
+                    if (container) {
+                        container->setSplitMode(static_cast<SplitViewContainer::SplitMode>(mode),
+                                                secPath, thirdPath, fourthPath);
+                    }
+                }
+            }
+        }
     }
 
     // 应用锁定状态
@@ -375,7 +595,6 @@ void TabWidget::restoreTabs(const QStringList &paths, int currentIndex, const QL
         }
     }
 
-    // 设置当前标签页
     if (currentIndex >= 0 && currentIndex < count()) {
         setCurrentIndex(currentIndex);
     }

@@ -25,6 +25,7 @@ signals:
     void hotkeyChanged(const QKeySequence &keySequence);
     void minimizeToTrayChanged(bool minimize);
     void mouseMiddleButtonChanged(bool enable);
+    void themeChanged(int theme);
 
 private slots:
     void onShowHiddenFilesChanged(bool checked);
@@ -49,9 +50,14 @@ private:
     QKeySequenceEdit *m_hotkeyEdit = nullptr;
     QCheckBox *m_chkMouseMiddleButton = nullptr;
 
+    QButtonGroup *m_themeGroup = nullptr;
+    QRadioButton *m_radioDarkTheme = nullptr;
+    QRadioButton *m_radioLightTheme = nullptr;
+
     bool m_originalShowHidden = false;
     int m_originalIconSize = 0;
     QKeySequence m_originalHotkey;
     bool m_originalMinimizeToTray = true;
     bool m_originalMouseMiddleButton = false;
+    int m_originalTheme = 0;
 };
